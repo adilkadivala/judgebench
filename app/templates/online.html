@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}Online evals{% endblock %}{% block body %}
+<h1>Online evaluation</h1>
+<p class="sub">Production traffic (the <code>/ask</code> endpoint, RAG variant rag-v2-haiku) is logged as traces. A deterministic hash sample ({{(o.sample_rate*100)|round|int}}%) is scored asynchronously with reference-free metrics; users leave thumbs feedback.</p>
+<form class="inline" id="ask"><input name="q" placeholder="Ask Northwind support, e.g. How long is the refund window for annual plans?" style="flex:1" maxlength="500"><button>Ask</button></form>
+<div id="ans" class="card" style="display:none;margin-top:10px"></div>
+<h2>Summary (7 days)</h2><div class="grid">
+<div class="card"><div class="k">Traces</div><div class="v">{{o.traces}}</div><div class="ci">sampled {{o.sampled}} · scored {{o.scored}}</div></div>
+{% for k,m in o.metrics.items() %}<div class="card"><div class="k">{{k}}</div><div class="v">{{m.mean|f(2)}}</div><div class="ci">n={{m.n}}</div></div>{% endfor %}
+<div class="card"><div class="k">Feedback 👍 / 👎</div><div class="v">{{o.feedback.thumbs_up}} / {{o.feedback.thumbs_down}}</div>
+<div class="ci">judge faithfulness on 👍 {{o.feedback.judge_faithfulness_when_up|f(2)}} · on 👎 {{o.feedback.judge_faithfulness_when_down|f(2)}}</div></div></div>
+<h2>Recent traces</h2><table><thead><tr><th>Trace</th><th>Question</th><th>Status</th><th>Scores</th><th>Feedback</th></tr></thead><tbody>
+{% for t in o.recent %}<tr><td class="muted">{{t.id}}</td><td>{{t.question}}</td><td><span class="chip {{t.status}}">{{t.status}}</span></td>
+<td>{% if t.scores %}{% for k,v in t.scores.items() if k!='eval_cost_usd' %}<span class="chip">{{k}} {{v|f(2)}}</span> {% endfor %}{% endif %}</td>
+<td>{% if t.feedback %}{{'👍' if t.feedback>0 else '👎'}}{% else %}<button class="ghost" onclick="fb('{{t.id}}',1)">👍</button> <button class="ghost" onclick="fb('{{t.id}}',-1)">👎</button>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No traces yet.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}{% block script %}<script>
+async function fb(id,s){try{await api('/feedback',{method:'POST',body:JSON.stringify({trace_id:id,score:s})});location.reload()}catch(e){alert(e.message)}}
+document.getElementById('ask').onsubmit=async e=>{e.preventDefault();const box=document.getElementById('ans');box.style.display='block';box.textContent='…';
+ try{const r=await api('/ask',{method:'POST',body:JSON.stringify({question:new FormData(e.target).get('q')})});
+ box.innerHTML='';const p=document.createElement('div');p.textContent=r.answer;box.appendChild(p);
+ const m=document.createElement('div');m.className='muted';m.textContent=`sources: ${r.sources.join(', ')} · ${r.latency_s}s · trace ${r.trace_id} · ${r.sampled?'sampled for scoring':'not sampled'}`;box.appendChild(m);
+ const b1=document.createElement('button');b1.className='ghost';b1.textContent='👍';b1.onclick=()=>fb(r.trace_id,1);
+ const b2=document.createElement('button');b2.className='ghost';b2.textContent='👎';b2.onclick=()=>fb(r.trace_id,-1);box.append(b1,' ',b2)}
+ catch(err){box.textContent=err.message}};
+</script>{% endblock %}

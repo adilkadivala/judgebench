@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Evals Platform{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><header><b>Evals Platform</b><nav><a href="/">Runs</a><a href="/ui/online">Online</a><a href="/ui/calibration">Judge calibration</a><a href="/docs">API</a></nav>
+<span class="muted" style="margin-left:auto;font-size:12px">LLM &amp; agent evaluation · Claude judges</span></header>
+<main>{% block body %}{% endblock %}</main>
+<script>
+const key=()=>localStorage.getItem('evalKey')||'';
+async function api(path,opts={}){opts.headers=Object.assign({'content-type':'application/json'},opts.headers||{});if(key())opts.headers['x-api-key']=key();
+ const r=await fetch(path,opts);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||r.status);return j}
+</script>{% block script %}{% endblock %}</body></html>

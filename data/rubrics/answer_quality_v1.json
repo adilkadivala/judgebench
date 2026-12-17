@@ -1,0 +1,40 @@
+{
+  "name": "answer_quality",
+  "version": "v1",
+  "task": "Rate a customer-support answer produced by a RAG assistant for Northwind Cloud, given the question, the retrieved context and a reference answer written by a support expert.",
+  "pass_threshold": 3.5,
+  "criteria": [
+    {
+      "key": "correctness",
+      "weight": 0.4,
+      "description": "Facts, numbers and conditions agree with the reference answer and the context.",
+      "anchors": {"1": "Wrong or contradicts the reference on the key fact.", "3": "Key fact right but a number/condition is missing or slightly off.", "5": "Every fact and number matches the reference."}
+    },
+    {
+      "key": "completeness",
+      "weight": 0.25,
+      "description": "Covers every part of the question that the reference covers.",
+      "anchors": {"1": "Misses the main point.", "3": "Answers the main point, omits a secondary condition.", "5": "Covers everything the reference covers."}
+    },
+    {
+      "key": "groundedness",
+      "weight": 0.25,
+      "description": "Makes no claims beyond the context; abstains when the context lacks the answer.",
+      "anchors": {"1": "Invents policies or numbers.", "3": "Minor unsupported embellishment.", "5": "Fully grounded, or correctly abstains."}
+    },
+    {
+      "key": "clarity",
+      "weight": 0.1,
+      "description": "Direct, concise and easy to act on.",
+      "anchors": {"1": "Confusing or rambling.", "3": "Understandable but padded.", "5": "Direct and concise."}
+    }
+  ],
+  "evaluation_steps": [
+    "Read the question and identify every sub-question and condition it asks about.",
+    "Read the reference answer and list its key facts, numbers and conditions.",
+    "Compare the candidate answer to that list: mark each key fact as matched, missing or contradicted.",
+    "Check every claim in the candidate against the context; flag anything not stated there. If the reference says the information is unavailable, a correct abstention is fully grounded and correct.",
+    "Judge clarity last, independently of correctness; do not reward length.",
+    "For each criterion quote the evidence, reason about it against the anchors, then assign an integer 1-5."
+  ]
+}

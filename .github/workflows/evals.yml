@@ -1,0 +1,50 @@
+name: evals
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+        env: {LLM_MODE: fake}
+
+  eval-gate:
+    # CI gate: run the golden suites against the candidate variants and fail on regressions vs the
+    # committed baselines. With an ANTHROPIC_API_KEY secret it runs live (Claude SUT + Claude judges)
+    # against baselines/live; without one it runs the deterministic fake pipeline against baselines/fake.
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DATA_DIR: ${{ runner.temp }}/evals
+      DAILY_SPEND_CAP_USD: "2.00"
+      TOTAL_SPEND_CAP_USD: "2.00"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Pick mode
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ] && [ -f baselines/live/rag.json ]; then
+            echo "LLM_MODE=live" >> $GITHUB_ENV; echo "BASE=baselines/live" >> $GITHUB_ENV
+          else
+            echo "LLM_MODE=fake" >> $GITHUB_ENV; echo "BASE=baselines/fake" >> $GITHUB_ENV
+          fi
+      - name: RAG gate
+        run: python -m app.cli gate --dataset rag_golden --variant rag-v2-haiku --baseline $BASE/rag.json --report rag-gate.md
+      - name: Agent gate
+        if: always()
+        run: python -m app.cli gate --dataset agent_golden --variant agent-v2-haiku --baseline $BASE/agent.json --report agent-gate.md
+      - name: Job summary
+        if: always()
+        run: cat rag-gate.md agent-gate.md >> $GITHUB_STEP_SUMMARY 2>/dev/null || true

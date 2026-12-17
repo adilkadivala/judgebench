@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block title %}{{run.id}}{% endblock %}{% block body %}
+<h1>{{run.id}} <span class="chip {{run.status}}">{{run.status}}</span></h1>
+<p class="sub">{{run.variant}} · {{run.config.variant.model}} · prompt {{run.config.variant.prompt_version}} · {{run.dataset}} v{{run.dataset_version}} ({{run.dataset_hash}}) · judges {{run.config.judges.metric}} / {{run.config.judges.geval}} · backend {{run.config.backend}}</p>
+{% if run.error %}<div class="note"><b>Error:</b> <pre>{{run.error}}</pre></div>{% endif %}
+{% if run.status in ['queued','running'] %}<p class="muted">Running… this page refreshes every 4 s.</p>{% endif %}
+{% set s = run.summary %}{% if s %}
+<div class="grid">
+{% for k,m in s.metrics.items() %}<div class="card"><div class="k">{{k}}</div><div class="v">{{m.mean|f(3)}}</div>
+<div class="ci">95% CI [{{m.ci95[0]|f(2)}}, {{m.ci95[1]|f(2)}}] · n={{m.n}}</div>{% if k!='step_count' %}<div class="bar"><i style="width:{{(m.mean*100)|round}}%"></i></div>{% endif %}</div>{% endfor %}
+<div class="card"><div class="k">SUT cost (total / per item)</div><div class="v">{{s.sut_cost_usd|usd}}</div><div class="ci">{{s.sut_cost_per_item_usd|usd}} per item · eval cost {{s.eval_cost_usd|usd}}</div></div>
+<div class="card"><div class="k">Latency p50 / p95</div><div class="v">{{s.latency_p50_s|f(2)}}s</div><div class="ci">p95 {{s.latency_p95_s|f(2)}}s · errors {{s.errors}}/{{s.items}}</div></div>
+</div>{% endif %}
+{% if others %}<p>Compare with: {% for o in others[:8] %}<a href="/ui/compare?a={{o.id}}&b={{run.id}}">{{o.variant}} ({{o.id}})</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<h2>Items</h2>
+{% set names = (s.metrics.keys()|list) if s else [] %}
+<table><thead><tr><th>Item</th><th>Output</th>{% for n in names %}<th class="num">{{n}}</th>{% endfor %}<th class="num">$</th><th class="num">s</th></tr></thead><tbody>
+{% for r in run.results %}<tr><td>{{r.item_id}}</td><td style="max-width:420px">
+{% if r.error %}<span class="bad">{{r.error}}</span>{% else %}{{r.output.answer[:260]}}{% if r.output.tool_calls is defined %}<div class="muted">tools: {% for t in r.output.tool_calls %}{{t.name}}{% if not loop.last %} → {% endif %}{% else %}none{% endfor %}</div>{% endif %}{% endif %}
+<details><summary>details</summary><pre>{{ r.details|tojson(indent=1) }}</pre></details></td>
+{% for n in names %}{% set v = r.scores.get(n) %}<td class="num score {% if v is not none and n!='step_count' %}{{'good' if v>=0.8 else ('bad' if v<0.5 else '')}}{% endif %}">{{v|f(2)}}</td>{% endfor %}
+<td class="num">{{r.cost_usd|usd}}</td><td class="num">{{r.latency_s|f(2)}}</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}{% block script %}{% if run.status in ['queued','running'] %}<script>setTimeout(()=>location.reload(),4000)</script>{% endif %}{% endblock %}

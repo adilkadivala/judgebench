@@ -1,0 +1,39 @@
+{
+  "dataset_hash": "9e798e2a587018f1",
+  "metrics": {
+    "step_count": {
+      "mean": 1.4,
+      "n": 10
+    },
+    "step_efficiency": {
+      "mean": 0.95,
+      "n": 10
+    },
+    "task_completion": {
+      "mean": 0.8,
+      "n": 10
+    },
+    "tool_arg_accuracy": {
+      "mean": 0.9,
+      "n": 10
+    },
+    "tool_call_f1": {
+      "mean": 0.8333333333333334,
+      "n": 10
+    },
+    "tool_selection_f1": {
+      "mean": 0.9333333333333333,
+      "n": 10
+    },
+    "trajectory_lcs": {
+      "mean": 0.9333333333333333,
+      "n": 10
+    },
+    "trajectory_match": {
+      "mean": 0.9,
+      "n": 10
+    }
+  },
+  "variant": "agent-v2-haiku",
+  "run_id": "run_442ad29065"
+}

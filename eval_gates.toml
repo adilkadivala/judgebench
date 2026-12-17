@@ -1,0 +1,40 @@
+# Regression gates used by `python -m app.cli gate` and the CI workflow.
+# max_drop: absolute drop vs the committed baseline that fails the build.
+# min: absolute floor. blocking=false: reported but never fails the build.
+min_items = 5
+
+[rag.faithfulness]
+max_drop = 0.05
+min = 0.70
+
+[rag.answer_quality]
+max_drop = 0.08
+
+[rag.context_recall]
+max_drop = 0.10
+
+[rag.abstention_correct]
+max_drop = 0.10
+
+[rag.answer_relevancy]
+max_drop = 0.10
+blocking = false
+
+[rag.context_precision]
+max_drop = 0.10
+blocking = false
+
+[agent.task_completion]
+max_drop = 0.10
+min = 0.60
+
+[agent.tool_call_f1]
+max_drop = 0.10
+
+[agent.trajectory_match]
+max_drop = 0.15
+blocking = false
+
+[agent.step_efficiency]
+max_drop = 0.15
+blocking = false

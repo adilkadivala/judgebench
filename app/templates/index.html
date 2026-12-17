@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block body %}
+<h1>Experiments</h1>
+<p class="sub">Each run evaluates one variant (model + prompt version) of a system under test on a versioned golden dataset. Pick two runs on the same dataset to compare.</p>
+{% if settings.fake %}<div class="note">Running in <b>fake mode</b>: deterministic stand-in models and judges, no Claude calls.</div>{% endif %}
+<form class="inline" id="runform">
+  <select name="dataset">{% for d in datasets %}<option value="{{d.name}}">{{d.name}} v{{d.version}} ({{d.kind}}, {{d.items}})</option>{% endfor %}</select>
+  <select name="variant">{% for n,v in variants.items() %}<option value="{{n}}">{{n}} — {{v.description}}</option>{% endfor %}</select>
+  <input name="limit" type="number" min="1" placeholder="items (demo ≤ {{settings.demo_max_items}})" style="width:190px">
+  <input id="key" type="password" placeholder="demo key" style="width:140px">
+  <button>Start run</button><span id="msg" class="muted"></span>
+</form>
+<h2>Runs</h2>
+<form id="cmp"><table><thead><tr><th>A</th><th>B</th><th>Run</th><th>Status</th><th>Variant</th><th>Dataset</th>
+<th>Headline metrics</th><th class="num">SUT $/item</th><th class="num">p50 s</th><th class="num">p95 s</th><th>Created</th></tr></thead><tbody>
+{% for r in runs %}<tr>
+<td><input type="radio" name="a" value="{{r.id}}"></td><td><input type="radio" name="b" value="{{r.id}}"></td>
+<td><a href="/ui/runs/{{r.id}}">{{r.id}}</a></td><td><span class="chip {{r.status}}">{{r.status}}</span></td><td>{{r.variant}}</td>
+<td>{{r.dataset}} v{{r.dataset_version}}</td>
+<td>{% if r.summary %}{% for k,m in r.summary.metrics.items() if k in ['faithfulness','answer_quality','context_recall','task_completion','tool_call_f1','trajectory_match'] %}<span class="chip">{{k}} {{m.mean|f(2)}}</span> {% endfor %}{% endif %}</td>
+<td class="num">{{r.summary.sut_cost_per_item_usd|usd if r.summary else '–'}}</td>
+<td class="num">{{r.summary.latency_p50_s|f(2) if r.summary else '–'}}</td><td class="num">{{r.summary.latency_p95_s|f(2) if r.summary else '–'}}</td>
+<td class="muted">{{r.created_at|ts}}</td></tr>
+{% else %}<tr><td colspan="11" class="muted">No runs yet.</td></tr>{% endfor %}
+</tbody></table><p><button>Compare A → B</button></p></form>
+<div class="cols">
+<div><h2>Datasets</h2><table><thead><tr><th>Name</th><th class="num">Version</th><th>Kind</th><th class="num">Items</th><th>Hash</th><th>Source</th></tr></thead><tbody>
+{% for d in datasets %}<tr><td><a href="/datasets/{{d.name}}?version={{d.version}}">{{d.name}}</a></td><td class="num">v{{d.version}}</td><td>{{d.kind}}</td><td class="num">{{d.items}}</td><td class="muted">{{d.hash}}</td><td>{{d.source}}</td></tr>{% endfor %}
+</tbody></table></div>
+<div><h2>Online (last 7 days)</h2><div class="grid">
+<div class="card"><div class="k">Traces / scored</div><div class="v">{{online.traces}} / {{online.scored}}</div><div class="ci">sample rate {{online.sample_rate}}</div></div>
+<div class="card"><div class="k">Faithfulness</div><div class="v">{{online.metrics.faithfulness.mean|f(2) if online.metrics.faithfulness else '–'}}</div></div>
+<div class="card"><div class="k">Feedback 👍 / 👎</div><div class="v">{{online.feedback.thumbs_up}} / {{online.feedback.thumbs_down}}</div></div>
+<div class="card"><div class="k">Judge calibration κ</div><div class="v">{{calibration.agreement.kappa_pass_fail|f(2) if calibration else '–'}}</div><div class="ci"><a href="/ui/calibration">details</a></div></div>
+</div></div></div>
+{% endblock %}{% block script %}<script>
+document.getElementById('key').value=key();
+document.getElementById('runform').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);localStorage.setItem('evalKey',document.getElementById('key').value);
+ const body={dataset:f.get('dataset'),variant:f.get('variant')};if(f.get('limit'))body.limit=+f.get('limit');
+ try{const r=await api('/runs',{method:'POST',body:JSON.stringify(body)});location.href=r.url}catch(err){document.getElementById('msg').textContent=err.message}};
+document.getElementById('cmp').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);if(f.get('a')&&f.get('b'))location.href=`/ui/compare?a=${f.get('a')}&b=${f.get('b')}`};
+</script>{% endblock %}

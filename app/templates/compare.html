@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Compare{% endblock %}{% block body %}
+<h1>A: {{c.a.variant}} → B: {{c.b.variant}}</h1>
+<p class="sub"><a href="/ui/runs/{{c.a.id}}">{{c.a.id}}</a> vs <a href="/ui/runs/{{c.b.id}}">{{c.b.id}}</a> · {{c.a.dataset}} · {{c.shared_items}} shared items · paired bootstrap (2,000 resamples)</p>
+{% for w in c.warnings %}<div class="note">{{w}}</div>{% endfor %}
+{% if gate %}<p>Regression gate (B as candidate, A as baseline): <span class="chip {{gate.status}}">{{gate.status}}</span>
+{% for f in gate.findings if f is mapping and f.result!='ok' %}<span class="chip">{{f.metric}}: {{f.result}}{% if not f.blocking %} (non-blocking){% endif %}</span> {% endfor %}</p>{% endif %}
+<div class="cols"><div><h2>Scores</h2>
+<table><thead><tr><th>Metric</th><th class="num">A</th><th class="num">B</th><th class="num">Δ (B−A)</th><th class="num">95% CI</th><th class="num">p</th><th>Verdict</th></tr></thead><tbody>
+{% for k,m in c.metrics.items() %}<tr><td>{{k}}</td><td class="num">{{m.a|f(3)}}</td><td class="num">{{m.b|f(3)}}</td>
+<td class="num {{'good' if m.verdict=='improved' else ('bad' if m.verdict=='regressed' else '')}}">{{'%+.3f'|format(m.delta)}}</td>
+<td class="num muted">[{{m.ci[0]|f(3)}}, {{m.ci[1]|f(3)}}]</td><td class="num">{{m.p_value|f(3)}}</td><td>{{m.verdict}}</td></tr>{% endfor %}
+</tbody></table></div>
+<div><h2>Cost &amp; latency</h2><table><thead><tr><th></th><th class="num">A</th><th class="num">B</th></tr></thead><tbody>
+<tr><td>SUT cost total</td><td class="num">{{c.ops.sut_cost_usd.a|usd}}</td><td class="num">{{c.ops.sut_cost_usd.b|usd}}</td></tr>
+<tr><td>SUT cost / item</td><td class="num">{{c.ops.sut_cost_per_item_usd.a|usd}}</td><td class="num">{{c.ops.sut_cost_per_item_usd.b|usd}}</td></tr>
+<tr><td>Eval (judge) cost</td><td class="num">{{c.ops.eval_cost_usd.a|usd}}</td><td class="num">{{c.ops.eval_cost_usd.b|usd}}</td></tr>
+<tr><td>Latency p50 (s)</td><td class="num">{{c.ops.latency_p50_s.a|f(2)}}</td><td class="num">{{c.ops.latency_p50_s.b|f(2)}}</td></tr>
+<tr><td>Latency p95 (s)</td><td class="num">{{c.ops.latency_p95_s.a|f(2)}}</td><td class="num">{{c.ops.latency_p95_s.b|f(2)}}</td></tr>
+<tr><td>Item errors</td><td class="num">{{c.ops.errors.a}}</td><td class="num">{{c.ops.errors.b}}</td></tr></tbody></table></div></div>
+<h2>Per-item diff <label class="muted" style="font-weight:400"><input type="checkbox" id="onlychg" checked> changed only</label></h2>
+{% for it in c['items'] %}<div class="item {{'chg' if it.changed else 'same'}}" style="margin-bottom:12px">
+<div><b>{{it.item_id}}</b> {% for k,d in it.deltas.items() %}<span class="chip {{'good' if (d>0) != (k=='step_count') else 'bad'}}">{{k}} {{'%+.2f'|format(d)}}</span> {% endfor %}</div>
+<div class="diff">{% for side,label in [(it.a,'A'),(it.b,'B')] %}<div class="side"><div class="muted">{{label}}</div>
+{% if side.error %}<span class="bad">{{side.error}}</span>{% else %}{{side.answer}}{% endif %}
+{% if side.tool_calls is not none %}<div class="muted">tools: {% for t in side.tool_calls %}{{t.name}}({{t.args|tojson}}){% if not loop.last %} → {% endif %}{% else %}none{% endfor %}</div>{% endif %}
+<div class="muted">{% for k,v in side.scores.items() %}{{k}}={{v|f(2)}} {% endfor %}</div></div>{% endfor %}</div></div>{% endfor %}
+{% endblock %}{% block script %}<script>
+const t=document.getElementById('onlychg');const f=()=>document.querySelectorAll('.item.same').forEach(e=>e.style.display=t.checked?'none':'');t.onchange=f;f();
+</script>{% endblock %}

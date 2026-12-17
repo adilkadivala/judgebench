@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block title %}Judge calibration{% endblock %}{% block body %}
+<h1>G-Eval judge calibration</h1>
+<p class="sub">Rubric <b>{{rubric.name}}_{{rubric.version}}</b> judged by {{cal.judge_model if cal else 'claude-sonnet-5-5'}}, compared with human labels. Deploy rule: κ(pass/fail) ≥ 0.6 and false-pass rate ≤ 0.10. Pass threshold {{rubric.pass_threshold}} on a 1–5 scale.</p>
+{% if not cal %}<div class="note">No calibration report yet. Run <code>python -m app.cli calibrate</code> or POST /calibration with the admin key.</div>{% else %}
+{% set a = cal.agreement %}
+<p>Status: <span class="chip {{'pass' if cal.deployable else 'fail'}}">{{'deployable' if cal.deployable else 'not deployable'}}</span> · n={{a.n}} · cost {{cal.cost_usd|usd}}</p>
+<div class="grid">
+<div class="card"><div class="k">Cohen's κ (pass/fail)</div><div class="v">{{a.kappa_pass_fail|f(2)}}</div></div>
+<div class="card"><div class="k">Quadratic-weighted κ (1–5)</div><div class="v">{{a.kappa_quadratic_1_5|f(2)}}</div></div>
+<div class="card"><div class="k">Spearman ρ</div><div class="v">{{a.spearman|f(2)}}</div></div>
+<div class="card"><div class="k">Pass/fail accuracy</div><div class="v">{{a.pass_fail_accuracy|f(2)}}</div><div class="ci">Wilson 95% [{{a.pass_fail_accuracy_ci95[0]|f(2)}}, {{a.pass_fail_accuracy_ci95[1]|f(2)}}]</div></div>
+<div class="card"><div class="k">False-pass rate</div><div class="v">{{a.false_pass_rate|f(2)}}</div></div>
+<div class="card"><div class="k">False-fail rate</div><div class="v">{{a.false_fail_rate|f(2)}}</div></div>
+<div class="card"><div class="k">Exact / within-1 (1–5)</div><div class="v">{{a.exact_match_1_5|f(2)}}</div><div class="ci">within one: {{a.within_one_1_5|f(2)}}</div></div>
+<div class="card"><div class="k">Mean bias (judge − human)</div><div class="v">{{'%+.2f'|format(a.mean_bias)}}</div></div></div>
+<h2>Items</h2><table><thead><tr><th>Item</th><th class="num">Human</th><th class="num">Judge</th><th>Per criterion</th></tr></thead><tbody>
+{% for r in cal.rows %}<tr><td>{{r.id}}</td><td class="num">{{r.human}}</td><td class="num {{'bad' if (r.judge-r.human)|abs>=1.5 else ''}}">{{r.judge|f(2)}}</td>
+<td class="muted">{% for k,v in r.per_criterion.items() %}{{k}} {{v|f(1)}} {% endfor %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<h2>Rubric</h2><pre>{{ rubric|tojson(indent=1) }}</pre>
+{% endblock %}
