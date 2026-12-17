@@ -2,7 +2,7 @@
 
 An evaluation platform for LLM applications and tool-using agents, built with FastAPI, LangChain/LangGraph and Claude. It ships with two real systems under test (a RAG chain and a LangGraph agent). It covers offline experiments on versioned golden sets, a G-Eval rubric judge calibrated against human labels, a regression gate that runs in CI, and online scoring of sampled production traces with user feedback.
 
-**Live demo:** _URL added after deployment_ · API docs at `/docs`
+**Live demo:** not deployed yet (Fly.io config is ready; see [Deployment](#deployment)) · API docs at `/docs`
 
 Visitors can browse runs, comparisons, calibration and online traces, and can ask the "production" assistant a question. Starting eval runs needs the demo key (see [Public demo limits](#public-demo-limits)).
 
@@ -171,4 +171,16 @@ The public deployment cannot be used to run unbounded evals:
 
 ## Deployment
 
-The app is deployed on Fly.io: one machine with a 1 GB volume mounted at `/data` for SQLite. The `ANTHROPIC_API_KEY`, `ADMIN_KEY` and `DEMO_KEY` values are stored as Fly secrets.
+Target: Fly.io, one `shared-cpu-1x` 1 GB machine that suspends when idle, with a 1 GB volume at `/data` (SQLite runs, traces and the spend ledger, so the spend cap survives restarts). Config: `fly.toml`. The Docker image is about 900 MB.
+
+```bash
+# 1. set a unique `app` name in fly.toml, then:
+./scripts/deploy_fly.sh                       # creates app + volume, sets ADMIN_KEY/DEMO_KEY, deploys
+fly secrets set ANTHROPIC_API_KEY=... -a <app>  # you set the Claude key yourself
+# 2. seed the dashboard (uses the admin key from .fly-keys.local):
+curl -X POST https://<app>.fly.dev/runs -H "x-api-key: $ADMIN_KEY" -H 'content-type: application/json' \
+  -d '{"dataset":"rag_golden","variant":"rag-v1-haiku"}'
+curl -X POST https://<app>.fly.dev/calibration -H "x-api-key: $ADMIN_KEY"
+```
+
+The admin and demo keys are only written to the gitignored `.fly-keys.local` file and to Fly secrets.

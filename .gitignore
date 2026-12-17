@@ -6,3 +6,4 @@ __pycache__/
 var/
 *.db
 .ruff_cache/
+.fly-keys.local

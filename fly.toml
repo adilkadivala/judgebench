@@ -1,0 +1,35 @@
+# Fly.io config. Not deployed yet: see "Deployment" in README.md.
+# Change `app` to a globally unique name before `fly launch --copy-config --no-deploy`.
+app = "evals-platform-kadi"
+primary_region = "fra"
+
+[build]
+
+[env]
+  LLM_MODE = "live"
+  DATA_DIR = "/data"
+  DAILY_SPEND_CAP_USD = "1.00"
+  TOTAL_SPEND_CAP_USD = "10.00"
+  ONLINE_SAMPLE_RATE = "0.25"
+
+[mounts]
+  source = "evals_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
