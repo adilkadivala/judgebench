@@ -38,7 +38,7 @@ def push_dataset(name: str, items: list[dict], kind: str) -> str:
     from langsmith import Client
 
     client = Client(api_key=get_settings().langsmith_api_key)
-    ds = client.create_dataset(name, description=f"evals-platform {kind} dataset")
+    ds = client.create_dataset(name, description=f"judgebench {kind} dataset")
     examples = []
     for it in items:
         if kind == "rag":

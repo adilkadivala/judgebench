@@ -1,4 +1,4 @@
-# LLM & Agent Evaluation Platform
+# JudgeBench: LLM & agent evaluation platform
 
 An evaluation platform for LLM applications and tool-using agents, built with FastAPI, LangChain/LangGraph and Claude. It ships with two real systems under test (a RAG chain and a LangGraph agent). It covers offline experiments on versioned golden sets, a G-Eval rubric judge calibrated against human labels, a regression gate that runs in CI, and online scoring of sampled production traces with user feedback.
 

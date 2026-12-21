@@ -24,7 +24,7 @@ from app.runs.runner import active_runs, create_run, get_run, list_runs
 from app.sut.variants import VARIANTS
 
 tracing.configure()
-app = FastAPI(title="LLM & Agent Evaluation Platform", version="1.0.0")
+app = FastAPI(title="JudgeBench - LLM & agent evaluation platform", version="1.0.0")
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")

@@ -12,4 +12,4 @@ gate-fake:
 calibrate:
 	.venv/bin/python -m app.cli calibrate --out reports/calibration.json
 docker:
-	docker build -t evals-platform . && docker run --rm -p 8080:8080 -e LLM_MODE=fake -e ADMIN_KEY=admin -e DEMO_KEY=demo evals-platform
+	docker build -t judgebench . && docker run --rm -p 8080:8080 -e LLM_MODE=fake -e ADMIN_KEY=admin -e DEMO_KEY=demo judgebench

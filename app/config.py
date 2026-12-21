@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Optional LangSmith
     langsmith_tracing: bool = False
     langsmith_api_key: str | None = None
-    langsmith_project: str = "evals-platform"
+    langsmith_project: str = "judgebench"
 
     @property
     def db_path(self) -> Path:

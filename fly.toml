@@ -1,6 +1,6 @@
 # Fly.io config. Not deployed yet: see "Deployment" in README.md.
 # Change `app` to a globally unique name before `fly launch --copy-config --no-deploy`.
-app = "evals-platform-kadi"
+app = "judgebench-evals"
 primary_region = "fra"
 
 [build]
