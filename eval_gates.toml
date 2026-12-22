@@ -2,6 +2,9 @@
 # max_drop: absolute drop vs the committed baseline that fails the build.
 # min: absolute floor. blocking=false: reported but never fails the build.
 min_items = 5
+# Any item whose system under test raised fails the gate; judge failures (fail-closed) too.
+max_item_errors = 0
+max_judge_failures = 0
 
 [rag.faithfulness]
 max_drop = 0.05

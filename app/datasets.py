@@ -84,6 +84,8 @@ def validate(kind: str, items: list[dict]) -> None:
 def create(name: str, kind: str, items: list[dict], description: str = "") -> dict:
     if not NAME_RE.match(name):
         raise ValueError("name must match [a-z0-9_-]{2,40}")
+    if (Path(get_settings().golden_dir) / "datasets" / name).exists():
+        raise ValueError(f"'{name}' is a golden dataset; golden sets change only through git. Use another name.")
     validate(kind, items)
     items = [{**it, "kind": kind} for it in items]
     version = latest_version(name) + 1

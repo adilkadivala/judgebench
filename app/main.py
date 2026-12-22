@@ -20,11 +20,21 @@ from app.llm import CallMeter, SpendCapExceeded, check_budget
 from app.metrics import geval
 from app.runs import regression
 from app.runs.compare import Incomparable, compare
-from app.runs.runner import active_runs, create_run, get_run, list_runs
+from contextlib import asynccontextmanager
+
+from app.runs.runner import Busy, active_runs, create_run, get_run, list_runs, recover_interrupted
 from app.sut.variants import VARIANTS
 
 tracing.configure()
-app = FastAPI(title="JudgeBench - LLM & agent evaluation platform", version="1.0.0")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    recover_interrupted()  # run threads die with the process; don't leave runs "running" forever
+    yield
+
+
+app = FastAPI(lifespan=lifespan, title="JudgeBench - LLM & agent evaluation platform", version="1.0.0")
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -137,13 +147,13 @@ def post_run(body: RunCreate, request: Request, role: str = Depends(require_key)
         limiter.hit("runs", client_id(request), s.runs_per_hour_demo, 3600)
     if body.variant not in VARIANTS:
         raise HTTPException(422, f"unknown variant; choose from {sorted(VARIANTS)}")
-    if active_runs() >= s.max_concurrent_runs:
-        raise HTTPException(429, "another run is in progress; try again shortly", headers={"Retry-After": "60"})
     check_budget()
     cap = max_items(role)
     limit = min(body.limit or cap, cap)
     try:
         run_id = create_run(body.dataset, body.variant, body.version, body.metrics, limit, body.backend)
+    except Busy:
+        raise HTTPException(429, "another run is in progress; try again shortly", headers={"Retry-After": "60"})
     except FileNotFoundError:
         raise HTTPException(404, "dataset not found")
     except ValueError as e:
@@ -192,7 +202,10 @@ def post_trace(body: TraceIn, request: Request, role: str = Depends(require_key)
     if not (("question" in payload and "answer" in payload) or "tool_calls" in payload):
         raise HTTPException(422, "send question+answer(+contexts) for RAG or input+tool_calls for agent traces")
     check_budget()
-    return online.ingest(payload, body.trace_id, force_sample=body.force_sample and role == "admin")
+    try:
+        return online.ingest(payload, body.trace_id, force_sample=body.force_sample and role == "admin")
+    except online.TraceExists:
+        raise HTTPException(409, "trace_id already exists; trace ids are write-once")
 
 
 @app.post("/ask")

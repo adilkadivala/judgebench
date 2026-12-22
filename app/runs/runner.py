@@ -26,17 +26,53 @@ AGENT_METRICS = ["task_completion", "tool_call_f1", "trajectory_match", "step_ef
 # Metrics where lower is better (excluded from "higher is better" deltas colouring and gates).
 LOWER_IS_BETTER = {"step_count"}
 
-_active = threading.Semaphore(1)
+class Busy(RuntimeError):
+    """The run queue is full (queued + running runs >= MAX_CONCURRENT_RUNS)."""
+
+
 _active_lock = threading.Lock()
-_active_count = 0
+_active_count = 0  # runs reserved: queued or running, counted from creation until they finish
+_exec_slots: threading.Semaphore | None = None
 
 
 def active_runs() -> int:
     return _active_count
 
 
+def _slots() -> threading.Semaphore:
+    global _exec_slots
+    with _active_lock:
+        if _exec_slots is None:
+            _exec_slots = threading.Semaphore(max(1, get_settings().max_concurrent_runs))
+        return _exec_slots
+
+
+def _reserve(enforce: bool) -> None:
+    global _active_count
+    with _active_lock:
+        if enforce and _active_count >= get_settings().max_concurrent_runs:
+            raise Busy("another run is in progress")
+        _active_count += 1
+
+
+def _release() -> None:
+    global _active_count
+    with _active_lock:
+        _active_count -= 1
+
+
+def recover_interrupted() -> int:
+    """Mark runs left queued/running by a previous process (deploy, crash, suspend) as failed."""
+    with db.tx() as c:
+        cur = c.execute("UPDATE runs SET status='failed', error='interrupted: the server restarted before the run "
+                        "finished; start it again' WHERE status IN ('queued','running')")
+        return cur.rowcount
+
+
 def create_run(dataset: str, variant: str | dict, version: int | None = None, metrics: list[str] | None = None,
-               limit: int | None = None, backend: str = "native", background: bool = True) -> str:
+               limit: int | None = None, backend: str = "native", background: bool = True,
+               enforce_limit: bool = True) -> str:
+    """Validate, record and start a run. Raises Busy when the concurrency limit is reached."""
     v = VARIANTS[variant] if isinstance(variant, str) else Variant(**variant)
     items, version, dhash = datasets.load(dataset, version)
     kind = items[0].get("kind", "rag")
@@ -44,6 +80,20 @@ def create_run(dataset: str, variant: str | dict, version: int | None = None, me
         raise ValueError(f"variant {v.name} is a {v.kind} system but dataset {dataset} is {kind}")
     if limit:
         items = items[:limit]
+    _reserve(enforce_limit)
+    try:
+        run_id, config = _record(dataset, v, items, version, dhash, kind, metrics, limit, backend)
+        if background:
+            threading.Thread(target=_execute, args=(run_id, v, items, config), daemon=True).start()
+    except BaseException:
+        _release()  # _execute never started, so it cannot release the reservation
+        raise
+    if not background:
+        _execute(run_id, v, items, config)
+    return run_id
+
+
+def _record(dataset, v, items, version, dhash, kind, metrics, limit, backend) -> tuple[str, dict]:
     run_id = "run_" + uuid.uuid4().hex[:10]
     config = {"variant": v.model_dump(), "metrics": metrics or (RAG_METRICS if kind == "rag" else AGENT_METRICS),
               "limit": limit, "backend": backend, "n_items": len(items),
@@ -53,18 +103,12 @@ def create_run(dataset: str, variant: str | dict, version: int | None = None, me
         c.execute("INSERT INTO runs (id, created_at, status, kind, dataset, dataset_version, dataset_hash, variant, config)"
                   " VALUES (?,?,?,?,?,?,?,?,?)",
                   (run_id, time.time(), "queued", kind, dataset, version, dhash, v.name, db.dumps(config)))
-    if background:
-        threading.Thread(target=_execute, args=(run_id, v, items, config), daemon=True).start()
-    else:
-        _execute(run_id, v, items, config)
-    return run_id
+    return run_id, config
 
 
 def _execute(run_id: str, v: Variant, items: list[dict], config: dict) -> None:
-    global _active_count
-    with _active:
-        with _active_lock:
-            _active_count += 1
+    """Runs in its own thread. The reservation taken in create_run is released here, exactly once."""
+    with _slots():
         try:
             _set_status(run_id, "running")
             check_budget()
@@ -79,8 +123,7 @@ def _execute(run_id: str, v: Variant, items: list[dict], config: dict) -> None:
         except Exception as e:  # noqa: BLE001
             _fail(run_id, f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
         finally:
-            with _active_lock:
-                _active_count -= 1
+            _release()
 
 
 def _set_status(run_id: str, status: str) -> None:
@@ -181,15 +224,38 @@ def load_results(run_id: str) -> list[dict]:
              "error": r["error"]} for r in rows]
 
 
+def _judge_failed(r: dict, name: str) -> bool:
+    d = r["details"].get(name)
+    return isinstance(d, dict) and "error" in d
+
+
 def summarize(run_id: str) -> dict:
+    """Per-metric mean + bootstrap CI.
+
+    An item whose system under test raised counts as 0 on every higher-is-better metric (a crash is
+    a failure, not a missing value). A judge that failed closed (None + error) is excluded from the
+    mean but counted in `judge_failures`, which the regression gate checks.
+    """
     res = load_results(run_id)
-    names = sorted({k for r in res for k in r["scores"]})
+    run = db.conn().execute("SELECT config FROM runs WHERE id=?", (run_id,)).fetchone()
+    configured = json.loads(run["config"]).get("metrics", []) if run else []
+    names = sorted({k for r in res for k in r["scores"]} | set(configured))
     metrics = {}
     for n in names:
-        vals = [r["scores"][n] for r in res if r["scores"].get(n) is not None]
-        if vals:
-            lo, hi = stats.bootstrap_ci(vals)
-            metrics[n] = {"mean": stats.mean(vals), "ci95": [lo, hi], "n": len(vals)}
+        vals, failures = [], 0
+        for r in res:
+            v = r["scores"].get(n)
+            if r["error"]:
+                if n not in LOWER_IS_BETTER:
+                    vals.append(0.0)
+            elif v is not None:
+                vals.append(v)
+            elif _judge_failed(r, n):
+                failures += 1
+        if vals or failures:
+            lo, hi = stats.bootstrap_ci(vals) if vals else (float("nan"), float("nan"))
+            metrics[n] = {"mean": stats.mean(vals) if vals else 0.0, "ci95": [lo, hi], "n": len(vals),
+                          "judge_failures": failures}
     lat = [r["latency_s"] for r in res if not r["error"]]
     sut_cost = sum(r["cost_usd"] for r in res)
     eval_cost = sum(r["details"].get("eval_cost_usd", 0) for r in res)

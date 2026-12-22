@@ -18,7 +18,7 @@ Visitors can browse runs, comparisons, calibration and online traces, and can as
 | Agent metrics | Tool-call correctness (multiset P/R/F1 on name+args, arg accuracy, name-only F1). Trajectory match in `strict` / `unordered` / `subset` / `superset` modes, plus LCS similarity. Task completion is checked on the **end state** and required answer facts, with a Claude judge only where no state can be checked; a forbidden tool vetoes the score. Step count and step efficiency `min(1, optimal/steps)`. |
 | Custom judge | G-Eval-style rubric judge on `claude-sonnet-5-5`. It uses versioned evaluation steps (CoT) and form-filling with structured output (evidence → reasoning → score per criterion). The overall score is weighted **in code**. Calibration against a human-labelled set reports Cohen's κ, quadratic-weighted κ, Spearman ρ, accuracy with a Wilson CI, and false-pass / false-fail rates. |
 | Experiments | A run = one variant (model + prompt version + k) × one dataset version. Compare two runs on the same items: paired bootstrap Δ with 95% CI and p-value, SUT cost, judge cost, p50/p95 latency, and a per-item diff view. |
-| Regression gate | `eval_gates.toml` sets `max_drop` vs the baseline, absolute `min` floors and blocking/non-blocking per metric. Exit codes: `0` pass, `1` regression, `2` incomparable (dataset hash changed, n too small). |
+| Regression gate | `eval_gates.toml` sets `max_drop` vs the baseline, absolute `min` floors and blocking/non-blocking per metric. Items whose system under test crashed count as 0, and any crashed item or fail-closed judge call fails the gate (`max_item_errors`, `max_judge_failures`). Exit codes: `0` pass, `1` regression, `2` incomparable (dataset hash changed, or a blocking metric has too few items). |
 | Online evals | `POST /ask` is the production path; every answer is logged as a trace. A deterministic hash sample (default 25%) is scored **asynchronously** with reference-free metrics. `POST /feedback` takes thumbs up or down, and the dashboard shows judge faithfulness split by thumbs up vs down. External systems can push traces with `POST /traces`. |
 | LangSmith | Optional, behind `LANGSMITH_TRACING=true`. When on, LangChain/LangGraph runs are auto-traced, judge calls are traced via `wrap_anthropic`, and `python -m app.cli push-langsmith` mirrors datasets. |
 | CI | `.github/workflows/evals.yml` runs pytest, then runs the eval gate. With an `ANTHROPIC_API_KEY` secret it runs live against `baselines/live`. Without one it runs the deterministic fake pipeline against `baselines/fake`. |
@@ -128,7 +128,7 @@ make install                       # uv venv (Python 3.12) + deps
 cp .env.example .env               # add ANTHROPIC_API_KEY, set ADMIN_KEY / DEMO_KEY
 make dev                           # http://localhost:8000
 make fake-dev                      # same app with no API calls (deterministic stand-ins)
-make test                          # 45 tests, all judges mocked
+make test                          # 57 tests, all judges mocked
 python -m app.cli run  --dataset rag_golden --variant rag-v2-haiku
 python -m app.cli gate --dataset rag_golden --variant rag-v2-haiku --baseline baselines/live/rag.json
 python -m app.cli calibrate        # writes reports/calibration.json

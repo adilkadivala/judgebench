@@ -5,6 +5,7 @@ Tools act on a per-episode in-memory `Env`, so the evaluator can check the *end 
 """
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date
@@ -12,6 +13,7 @@ from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -43,6 +45,8 @@ SYSTEM_PROMPTS = {
 @dataclass
 class Env:
     tickets: list[dict] = field(default_factory=list)
+    # ToolNode runs the tool calls of one AI message concurrently; ticket ids must not collide.
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     refunds: list[dict] = field(default_factory=list)
 
     def state(self) -> dict:
@@ -94,8 +98,9 @@ def make_tools(env: Env):
         p = priority.strip().upper()
         if p not in {"P1", "P2", "P3"}:
             return "Error: priority must be P1, P2 or P3."
-        tid = f"TCK-{len(env.tickets) + 1:03d}"
-        env.tickets.append({"id": tid, "summary": summary, "priority": p})
+        with env.lock:
+            tid = f"TCK-{len(env.tickets) + 1:03d}"
+            env.tickets.append({"id": tid, "summary": summary, "priority": p})
         return f"Created {tid} with priority {p}."
 
     return [search_docs, get_order, calculate_refund, create_ticket]
@@ -143,16 +148,19 @@ def run_agent(task: str, model: str, prompt_version: str = "v1", max_steps: int 
     graph = build_graph(model, prompt_version, env, effort)
     t0 = time.perf_counter()
     hit_limit = False
+    last: dict = {"messages": [HumanMessage(task)]}
     try:
-        result = graph.invoke(
+        # Stream full state after every node so that, if the step budget is exhausted, the trajectory
+        # up to that point is still available for scoring.
+        for state in graph.stream(
             {"messages": [HumanMessage(task)]},
             config={"recursion_limit": 2 * max_steps + 1, "run_name": f"agent-{prompt_version}", "tags": [model]},
-        )
-        msgs = result["messages"]
-    except Exception as e:  # GraphRecursionError: the agent looped past its step budget
-        if type(e).__name__ != "GraphRecursionError":
-            raise
-        hit_limit, msgs = True, []
+            stream_mode="values",
+        ):
+            last = state
+    except GraphRecursionError:  # the agent looped past its step budget
+        hit_limit = True
+    msgs = last["messages"]
     latency = time.perf_counter() - t0
     calls, tin, tout = [], 0, 0
     for m in msgs:
@@ -160,7 +168,7 @@ def run_agent(task: str, model: str, prompt_version: str = "v1", max_steps: int 
             a, b = usage_of(m)
             tin, tout = tin + a, tout + b
             calls += [{"name": tc["name"], "args": tc["args"]} for tc in m.tool_calls]
-    answer = text_of(msgs[-1]) if msgs and isinstance(msgs[-1], AIMessage) else ""
+    answer = text_of(msgs[-1]) if not hit_limit and msgs and isinstance(msgs[-1], AIMessage) else ""
     return AgentOutput(
         answer=answer.strip(),
         tool_calls=calls,

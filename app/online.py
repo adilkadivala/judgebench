@@ -14,6 +14,10 @@ from app.metrics import rag as rag_metrics
 from app.metrics import stats
 
 
+class TraceExists(ValueError):
+    """A trace id is write-once: ingesting it again must not overwrite the stored trace."""
+
+
 def should_sample(trace_id: str, rate: float | None = None) -> bool:
     """Deterministic hash-based sampling: the same trace id always gets the same decision."""
     rate = get_settings().online_sample_rate if rate is None else rate
@@ -26,7 +30,9 @@ def ingest(payload: dict, trace_id: str | None = None, force_sample: bool = Fals
     sampled = force_sample or should_sample(trace_id)
     kind = "agent" if "tool_calls" in payload else "rag"
     with db.tx() as c:
-        c.execute("INSERT OR REPLACE INTO traces VALUES (?,?,?,?,?,?,?)",
+        if c.execute("SELECT 1 FROM traces WHERE id=?", (trace_id,)).fetchone():
+            raise TraceExists(trace_id)
+        c.execute("INSERT INTO traces VALUES (?,?,?,?,?,?,?)",
                   (trace_id, time.time(), kind, db.dumps(payload), int(sampled), None,
                    "queued" if sampled else "not_sampled"))
     if sampled:
