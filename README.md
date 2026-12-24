@@ -2,7 +2,7 @@
 
 An evaluation platform for LLM applications and tool-using agents, built with FastAPI, LangChain/LangGraph and Claude. It ships with two real systems under test (a RAG chain and a LangGraph agent). It covers offline experiments on versioned golden sets, a G-Eval rubric judge calibrated against human labels, a regression gate that runs in CI, and online scoring of sampled production traces with user feedback.
 
-**Live demo:** not deployed yet (Fly.io config is ready; see [Deployment](#deployment)) · API docs at `/docs`
+**Live demo:** not deployed yet · API docs at `/docs`
 
 Visitors can browse runs, comparisons, calibration and online traces, and can ask the "production" assistant a question. Starting eval runs needs the demo key (see [Public demo limits](#public-demo-limits)).
 
@@ -152,35 +152,3 @@ The public deployment cannot be used to run unbounded evals:
 - **Spend cap.** Every Claude call (SUT and judges) is priced from its token usage and written to a SQLite spend ledger. `check_budget()` runs before each run, item, judge call and `/ask`. Once the daily (default $1) or total (default $10) cap is hit, the API returns `503` until the window resets.
 - Synthetic generation is capped at 10 items for the demo key and 40 for the admin key.
 
-## Design decisions & interview talking points
-
-1. **The judge is an instrument, so calibrate it.** A rubric judge is only trusted once it agrees with humans. The calibration report uses κ on pass/fail (accuracy alone hides class imbalance), quadratic-weighted κ on the 1–5 scale, Spearman ρ, and **false-pass and false-fail rates reported separately**. For a gate, a false pass is worse than a false fail: it hides a regression behind a green build. The pass threshold is a calibration parameter, not a constant.
-2. **Structured verdicts, reasoning before score, overall score in code.** Every judge call uses `messages.parse` with a Pydantic schema. Each criterion's schema order is evidence → reasoning → score, which reduces score inflation. The weighted overall score is computed in code from the versioned rubric, so changing weights never needs a re-judge. A malformed verdict, refusal or truncation **fails closed**: the metric is recorded as `None` with the reason, never as a fabricated score.
-3. **G-Eval without logprobs.** G-Eval's probability-weighted score needs token log-probabilities, which the Claude API does not expose. The platform keeps G-Eval's other two ideas (explicit evaluation steps and form-filling) and offers self-consistency (`n` samples, averaged) as the variance reducer, best spent on items near the threshold.
-4. **Deterministic checks first, judges second.** Agent task completion is graded on the **end state** of the tool environment (was the refund computed with the right amount? was a P1 ticket created?) and on required facts in the answer. The judge is used only for outcomes that have no checkable state. Calling a forbidden tool vetoes the score instead of being averaged in.
-5. **Trajectory match is diagnostic, outcome is the gate.** An exact-sequence match rewards imitation of one path. Each golden item picks the mode that fits it (`strict` when order matters, as in look up before refunding; `superset` when extra exploration is fine; `subset` when extra actions are harmful). In `eval_gates.toml`, trajectory is non-blocking and task completion is blocking.
-6. **Context recall vs faithfulness separates retrieval from generation.** Low recall with high faithfulness means retrieval failed, and no prompt fix will help. High recall with low faithfulness means the generator hallucinated. The faithfulness judge keeps the list of unsupported claims, which serves as the bug report.
-7. **Every number has an interval, and every comparison is paired.** Run means carry bootstrap 95% CIs. A/B comparisons use the **paired** bootstrap on shared item ids, so item difficulty cancels out. With 18 items the CIs are wide, and the dashboard shows that instead of declaring a winner on noise. "No significant change" is a valid verdict.
-8. **Reproducibility via the run manifest.** Every run stores the dataset version and content hash, the full variant config (model, prompt version, k, effort) and the judge models and rubric version. The gate returns exit code `2` (incomparable) if the dataset hash differs from the baseline's, rather than comparing apples to oranges.
-9. **Quality, cost and latency together.** SUT cost and judge cost are tracked separately: you compare what the product costs, and budget what evaluating it costs. Latency is reported as p50 and p95, never as a mean. Cheap Haiku judges handle the high-volume claim checks, and Sonnet handles the harder rubric judgments.
-10. **Online evals are sampled, asynchronous and reference-free.** Scoring never sits on the request path. Hash-based sampling is deterministic, so a trace is either always or never sampled, which keeps the decision reproducible. Online metrics are reference-free (faithfulness, relevancy, abstention rate) because production has no gold answers. User thumbs are sparse and skew negative, so the dashboard shows the judge's faithfulness split by thumbs up vs down as an online check on the judge. Production failures should be promoted into the golden set.
-11. **Tiered CI.** Pytest runs with mocked judges (fast, free, deterministic). The eval gate runs live only when a key is present and falls back to a fake pipeline otherwise, so forks and PRs without secrets still exercise the whole pipeline end to end.
-12. **Abuse-resistant public demo.** Anything that spends money is behind a key, a per-client rate limit, an item cap, a global concurrency limit and a hard spend cap enforced before every model call.
-
-**Known limitations and next steps:** golden sets are small (18 RAG / 10 agent items), so CIs are wide. Labels in the calibration set come from the maintainer, not from several independent raters, so inter-annotator agreement is not measured. Answer relevancy uses a lexical embedding because Claude has no embeddings endpoint; the Ragas backend accepts any LangChain embedding. Next steps: pairwise judging with position swapping for model selection, drift detection on online traces, and a cluster bootstrap for multi-turn data.
-
-## Deployment
-
-Target: Fly.io, one `shared-cpu-1x` 1 GB machine that suspends when idle, with a 1 GB volume at `/data` (SQLite runs, traces and the spend ledger, so the spend cap survives restarts). Config: `fly.toml`. The Docker image is about 900 MB.
-
-```bash
-# 1. set a unique `app` name in fly.toml, then:
-./scripts/deploy_fly.sh                       # creates app + volume, sets ADMIN_KEY/DEMO_KEY, deploys
-fly secrets set ANTHROPIC_API_KEY=... -a <app>  # you set the Claude key yourself
-# 2. seed the dashboard (uses the admin key from .fly-keys.local):
-curl -X POST https://<app>.fly.dev/runs -H "x-api-key: $ADMIN_KEY" -H 'content-type: application/json' \
-  -d '{"dataset":"rag_golden","variant":"rag-v1-haiku"}'
-curl -X POST https://<app>.fly.dev/calibration -H "x-api-key: $ADMIN_KEY"
-```
-
-The admin and demo keys are only written to the gitignored `.fly-keys.local` file and to Fly secrets.
